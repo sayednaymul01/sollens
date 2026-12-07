@@ -95,7 +95,7 @@
    See .env.example / README for the equivalent deployment variables. */
 const qs = new URLSearchParams(location.search);
 const CONFIG = {
-  rpc: qs.get("rpc") || "https://api.mainnet-beta.solana.com",
+  rpc: qs.get("rpc") || "https://solana-rpc.publicnode.com",
   cgBase: "https://api.coingecko.com/api/v3",
   cgKey: qs.get("cg_key") || "",
   rugcheck: "https://api.rugcheck.xyz/v1/tokens/"
