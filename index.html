@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SolLens — Solana Token Transparency Report</title>
+<meta name="description" content="Paste any Solana token mint address and get mint/freeze authority, holder concentration, CoinGecko market data and a plain-English risk report in seconds.">
+<style>
+  :root{
+    --bg:#f6f7fb; --card:#fff; --ink:#14161f; --muted:#5b6070; --line:#e4e6ef;
+    --accent:#5b3df5; --accent2:#00a67e; --red:#c81e1e; --amber:#9a6a00; --green:#0a7a2f;
+    --redbg:#fdf0f0; --amberbg:#fdf6e3; --greenbg:#eef8f1;
+  }
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:var(--bg);color:var(--ink);margin:0;line-height:1.55}
+  .wrap{max-width:780px;margin:0 auto;padding:20px 16px 48px}
+  header{padding:18px 0 6px}
+  h1{font-size:28px;margin:0 0 4px;letter-spacing:-.02em}
+  h1 .lens{color:var(--accent)}
+  .tag{color:var(--muted);margin:0 0 18px;font-size:15px}
+  h2{font-size:17px;margin:0 0 10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+        padding:18px;margin-top:14px;box-shadow:0 1px 3px rgba(20,22,31,.05)}
+  label{font-weight:650;font-size:14px}
+  input{width:100%;padding:12px;font-size:15px;border:1px solid var(--line);
+        border-radius:10px;margin-top:6px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  input:focus{outline:2px solid var(--accent);border-color:transparent}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  button{padding:11px 18px;font-size:15px;font-weight:650;border-radius:10px;cursor:pointer;
+         border:1px solid var(--line);background:#fff;color:var(--ink)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button:disabled{opacity:.55;cursor:wait}
+  #status{margin-top:12px;font-size:14px;color:var(--muted);min-height:20px}
+  .scorewrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .score{font-size:44px;font-weight:800;line-height:1}
+  .verdict{font-size:15px;font-weight:800;letter-spacing:.04em}
+  .tokname{font-size:20px;font-weight:750;margin:2px 0}
+  .muted{color:var(--muted);font-size:13px}
+  table{border-collapse:collapse;width:100%}
+  td,th{border-bottom:1px solid var(--line);padding:8px 4px;text-align:left;font-size:14px;vertical-align:top}
+  td:first-child{color:var(--muted);width:38%}
+  code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;word-break:break-all}
+  ul.flags{list-style:none;margin:0;padding:0}
+  ul.flags li{padding:9px 12px;border-radius:10px;margin-top:8px;font-size:14.5px}
+  li.red{background:var(--redbg)} li.amber{background:var(--amberbg)} li.green{background:var(--greenbg)}
+  .red{color:var(--red)} .amber{color:var(--amber)} .green{color:var(--green)}
+  .bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin-top:4px}
+  .bar>i{display:block;height:100%;background:var(--accent)}
+  footer{margin-top:26px;color:var(--muted);font-size:13px;text-align:center}
+  a{color:var(--accent)}
+  @media (max-width:520px){ h1{font-size:24px} .score{font-size:36px} td:first-child{width:44%} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Sol<span class="lens">Lens</span> — Solana Token Transparency Report</h1>
+    <p class="tag">Thousands of new Solana tokens launch every week, and most buyers check nothing.
+    Paste a token mint address and SolLens reads the chain for you: can more supply be minted,
+    can your account be frozen, how concentrated are the holders, and what does the market say —
+    one plain-English report with a 0–100 risk score. No wallet connection, no sign-up.</p>
+  </header>
+
+  <div class="card">
+    <label for="mint">Token mint address</label>
+    <input id="mint" spellcheck="false" autocomplete="off"
+      placeholder="e.g. EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+      value="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">
+    <div class="row">
+      <button id="go" class="primary">Generate report</button>
+      <button id="usdc" type="button">Try USDC</button>
+      <button id="bonk" type="button">Try BONK</button>
+    </div>
+    <div id="status" role="status"></div>
+  </div>
+
+  <div id="out"></div>
+
+  <footer>
+    Market data by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>
+    (Keyless Public API) · On-chain data from Solana mainnet RPC, with holder data via the
+    public RugCheck API when the RPC rate-limits that call.<br>
+    Built for the Superteam “Long Tail” hackathon — Analytics track. Not financial advice.
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ config
+   Static single-file app: no build step, no server. Optional overrides:
+     ?rpc=<url>      custom Solana RPC endpoint
+     ?cg_key=<key>   CoinGecko Demo/Analyst API key (raises rate limits)
+     ?mint=<addr>&autorun=1   deep-link straight to a report
+   See .env.example / README for the equivalent deployment variables. */
+const qs = new URLSearchParams(location.search);
+const CONFIG = {
+  rpc: qs.get("rpc") || "https://api.mainnet-beta.solana.com",
+  cgBase: "https://api.coingecko.com/api/v3",
+  cgKey: qs.get("cg_key") || "",
+  rugcheck: "https://api.rugcheck.xyz/v1/tokens/"
+};
+const EXAMPLES = {
+  usdc: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  bonk: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
+};
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (n, d = 2) => n == null || isNaN(n) ? "—"
+  : Number(n).toLocaleString("en-US", {maximumFractionDigits: d});
+const pct = n => n == null || isNaN(n) ? "—" : (n * 100).toFixed(1) + "%";
+const fmtPrice = n => n == null || isNaN(n) ? "—"
+  : n >= 0.01 ? fmt(n, 4) : Number(n).toPrecision(3);
+const short = a => a ? a.slice(0, 8) + "…" + a.slice(-4) : a;
+
+async function rpc(method, params) {
+  const r = await fetch(CONFIG.rpc, {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({jsonrpc: "2.0", id: 1, method, params})
+  });
+  const j = await r.json();
+  if (j.error) throw new Error(method + ": " + j.error.message);
+  return j.result;
+}
+
+async function coinGecko(mint) {
+  const headers = CONFIG.cgKey ? {"x-cg-demo-api-key": CONFIG.cgKey} : {};
+  const r = await fetch(CONFIG.cgBase + "/coins/solana/contract/" + mint +
+    "?localization=false&tickers=false&community_data=false&developer_data=false", {headers});
+  if (r.status === 429) throw new Error("CoinGecko rate limit hit (keyless API allows ~5 calls/min). Wait a minute and retry.");
+  if (r.status === 404) throw new Error("not-listed");
+  if (!r.ok) throw new Error("CoinGecko returned HTTP " + r.status + ".");
+  return r.json();
+}
+
+/* Holder concentration. Primary source: Solana RPC getTokenLargestAccounts.
+   The free public RPC frequently rate-limits that one method (HTTP 429 in the
+   JSON-RPC error), so fall back to RugCheck's public report, and say so. */
+async function holders(mint, supply) {
+  try {
+    const largest = await rpc("getTokenLargestAccounts", [mint]);
+    const rows = (largest.value || []).slice(0, 10)
+      .map(h => ({address: h.address, share: supply ? h.uiAmount / supply : null}));
+    if (rows.length) return {rows, source: "Solana RPC getTokenLargestAccounts"};
+  } catch (e) { /* fall through to RugCheck */ }
+  const r = await fetch(CONFIG.rugcheck + mint + "/report");
+  if (!r.ok) throw new Error("holder data unavailable");
+  const j = await r.json();
+  const rows = (j.topHolders || []).slice(0, 10)
+    .map(h => ({address: h.address, share: h.pct != null ? h.pct / 100 : null}));
+  if (!rows.length) throw new Error("holder data unavailable");
+  return {rows, source: "RugCheck public API (Solana RPC rate-limited the holder call)",
+          totalHolders: j.totalHolders || null};
+}
+
+async function analyze(mint, onStep) {
+  const flags = [];
+  let score = 100;
+  const flag = (level, text, cost) => { flags.push({level, text}); score -= cost; };
+
+  onStep("Reading the mint account on Solana mainnet…");
+  const acct = await rpc("getAccountInfo", [mint, {encoding: "jsonParsed"}]);
+  if (!acct || !acct.value)
+    throw new Error("That account does not exist on Solana mainnet. Check the address and try again.");
+  const parsed = acct.value.data && acct.value.data.parsed;
+  if (!parsed || parsed.type !== "mint")
+    throw new Error("That address is not a token mint account (it looks like a wallet or token account). Paste the token's mint address.");
+  const info = parsed.info;
+  const supply = Number(info.supply) / Math.pow(10, info.decimals);
+  const mintAuth = info.mintAuthority, freezeAuth = info.freezeAuthority;
+
+  if (mintAuth) flag("red", "Mint authority is ACTIVE (" + short(mintAuth) + ") — whoever holds it can create unlimited new tokens and dilute you.", 30);
+  else flag("green", "Mint authority revoked — the supply cannot be inflated.", 0);
+  if (freezeAuth) flag("amber", "Freeze authority is ACTIVE (" + short(freezeAuth) + ") — holder accounts can be frozen, so you might not be able to sell.", 20);
+  else flag("green", "Freeze authority revoked — your account cannot be frozen.", 0);
+
+  onStep("Checking holder concentration…");
+  let holderData = null;
+  try {
+    holderData = await holders(mint, supply);
+    const top10 = holderData.rows.reduce((s, h) => s + (h.share || 0), 0);
+    const top1 = holderData.rows[0] ? holderData.rows[0].share : null;
+    holderData.top10 = top10; holderData.top1 = top1;
+    if (top10 > 0.5) flag("red", "Top 10 holders own " + pct(top10) + " of supply — highly concentrated; a few wallets control this token.", 25);
+    else if (top10 > 0.3) flag("amber", "Top 10 holders own " + pct(top10) + " of supply — moderately concentrated.", 10);
+    else flag("green", "Top 10 holders own " + pct(top10) + " of supply — reasonably distributed.", 0);
+    if (top1 != null && top1 > 0.2) flag("red", "The single largest holder owns " + pct(top1) + " — one wallet selling can crash the price.", 15);
+  } catch (e) {
+    flag("amber", "Holder concentration could not be loaded right now (public RPC rate limit) — treat distribution as unknown and retry in a minute.", 0);
+  }
+
+  onStep("Fetching market data from CoinGecko…");
+  let cg = null;
+  try { cg = await coinGecko(mint); }
+  catch (e) {
+    if (e.message === "not-listed")
+      flag("amber", "Not listed on CoinGecko — no independent price or market-cap data exists for this token.", 10);
+    else flag("amber", e.message, 0);
+  }
+  const md = cg && cg.market_data;
+  if (md) {
+    const chg = md.price_change_percentage_24h;
+    if (chg != null && Math.abs(chg) > 30)
+      flag("amber", "Price moved " + chg.toFixed(1) + "% in the last 24h — very volatile.", 5);
+    if (md.total_volume && md.market_cap && md.market_cap.usd > 0 &&
+        md.total_volume.usd / md.market_cap.usd < 0.01)
+      flag("amber", "24h trading volume is under 1% of market cap — thin trading; exiting may be hard.", 5);
+  }
+
+  return {mint, info, supply, mintAuth, freezeAuth, holderData, cg, md, flags,
+          score: Math.max(0, score)};
+}
+
+function render(d) {
+  const verdict = d.score >= 80 ? ["green", "LOW RISK"]
+                : d.score >= 55 ? ["amber", "MEDIUM RISK"] : ["red", "HIGH RISK"];
+  const name = d.cg ? esc(d.cg.name) + " (" + esc(String(d.cg.symbol).toUpperCase()) + ")"
+                    : "Unknown token (not on CoinGecko)";
+  let html = '<div class="card"><div class="scorewrap">'
+    + '<div class="score ' + verdict[0] + '">' + d.score + '<span style="font-size:20px">/100</span></div>'
+    + '<div><div class="verdict ' + verdict[0] + '">' + verdict[1] + '</div>'
+    + '<div class="tokname">' + name + '</div>'
+    + '<div class="muted">Risk score from on-chain authority, holder concentration and market signals below.</div></div></div>'
+    + '<table style="margin-top:14px">'
+    + '<tr><td>Mint address</td><td><code>' + esc(d.mint) + '</code></td></tr>'
+    + '<tr><td>Total supply</td><td>' + fmt(d.supply, 0) + ' <span class="muted">(decimals: ' + d.info.decimals + ')</span></td></tr>'
+    + '<tr><td>Mint authority</td><td>' + (d.mintAuth ? '<code>' + esc(d.mintAuth) + '</code>' : '<span class="green"><b>Revoked</b></span>') + '</td></tr>'
+    + '<tr><td>Freeze authority</td><td>' + (d.freezeAuth ? '<code>' + esc(d.freezeAuth) + '</code>' : '<span class="green"><b>Revoked</b></span>') + '</td></tr>';
+  if (d.holderData) {
+    html += '<tr><td>Largest holder</td><td>' + pct(d.holderData.top1) + ' of supply</td></tr>'
+      + '<tr><td>Top 10 holders</td><td>' + pct(d.holderData.top10) + ' of supply'
+      + '<div class="bar"><i style="width:' + Math.min(100, d.holderData.top10 * 100) + '%"></i></div></td></tr>';
+    if (d.holderData.totalHolders)
+      html += '<tr><td>Total holders</td><td>' + fmt(d.holderData.totalHolders, 0) + '</td></tr>';
+  } else {
+    html += '<tr><td>Holder concentration</td><td><span class="amber">Unavailable right now — retry in a minute</span></td></tr>';
+  }
+  if (d.md) {
+    html += '<tr><td>Price (USD)</td><td>$' + fmtPrice(d.md.current_price && d.md.current_price.usd) + '</td></tr>'
+      + '<tr><td>Market cap</td><td>$' + fmt(d.md.market_cap && d.md.market_cap.usd, 0) + '</td></tr>'
+      + '<tr><td>24h volume</td><td>$' + fmt(d.md.total_volume && d.md.total_volume.usd, 0) + '</td></tr>'
+      + '<tr><td>24h change</td><td>' + (d.md.price_change_percentage_24h == null ? "—"
+          : d.md.price_change_percentage_24h.toFixed(2) + "%") + '</td></tr>';
+  }
+  html += '</table></div>';
+
+  html += '<div class="card"><h2>What we found</h2><ul class="flags">'
+    + d.flags.map(f => '<li class="' + f.level + '">' + esc(f.text) + '</li>').join("")
+    + '</ul></div>';
+
+  if (d.holderData) {
+    html += '<div class="card"><h2>Top holders</h2><table><tr><th>#</th><th>Token account</th><th>Share of supply</th></tr>'
+      + d.holderData.rows.map((h, i) =>
+          '<tr><td>' + (i + 1) + '</td><td><code>' + esc(short(h.address)) + '</code></td><td>' + pct(h.share) + '</td></tr>').join("")
+      + '</table><p class="muted">Source: ' + esc(d.holderData.source) + '.</p></div>';
+  }
+
+  html += '<p class="muted" style="margin-top:14px">Sources: Solana mainnet RPC '
+    + '(getAccountInfo' + (d.holderData ? ', holder data as labelled above' : '') + ') and the '
+    + 'CoinGecko Keyless Public API. One report = one CoinGecko call; the keyless API allows '
+    + '~5 calls/min, so wait a minute between reports. This is transparency data, not financial advice.</p>';
+  return html;
+}
+
+async function run() {
+  const mint = $("mint").value.trim();
+  const out = $("out"), st = $("status"), btn = $("go");
+  out.innerHTML = "";
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+    st.innerHTML = '<span class="red">That does not look like a Solana address (base58, 32–44 characters). Check and try again.</span>';
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const d = await analyze(mint, msg => { st.textContent = msg; });
+    out.innerHTML = render(d);
+    st.textContent = "Report generated " + new Date().toLocaleString() + ".";
+  } catch (e) {
+    st.innerHTML = '<span class="red">' + esc(e.message) + '</span>';
+  } finally { btn.disabled = false; }
+}
+
+$("go").onclick = run;
+$("usdc").onclick = () => { $("mint").value = EXAMPLES.usdc; run(); };
+$("bonk").onclick = () => { $("mint").value = EXAMPLES.bonk; run(); };
+$("mint").addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+
+if (qs.get("mint")) $("mint").value = qs.get("mint").trim();
+if (qs.get("autorun") === "1") run();
+</script>
+</body>
+</html>
